@@ -32,6 +32,7 @@ _CORE_MODULES = (
     "tico.quantization.wrapq.wrappers.nn.quant_layernorm",
     "tico.quantization.wrapq.wrappers.nn.quant_linear",
     "tico.quantization.wrapq.wrappers.nn.quant_maxpool2d",
+    "tico.quantization.wrapq.wrappers.nn.quant_conv1d",
     "tico.quantization.wrapq.wrappers.nn.quant_conv2d",
     "tico.quantization.wrapq.wrappers.nn.quant_conv_transpose2d",
     "tico.quantization.wrapq.wrappers.nn.quant_prelu",
@@ -91,6 +92,14 @@ _CORE_MODULES = (
     ## gemma4 assistant (MTP draft model) ##
     "tico.quantization.wrapq.wrappers.gemma4_assistant.quant_masked_embedder",
     "tico.quantization.wrapq.wrappers.gemma4_assistant.quant_for_causal_lm",
+    ## parakeet ##
+    "tico.quantization.wrapq.wrappers.parakeet.quant_feed_forward",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_attention",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_convolution",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_encoder_block",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_subsampling",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_encoder",
+    "tico.quantization.wrapq.wrappers.parakeet.quant_for_ctc",
     # add future core wrappers here
 )
 

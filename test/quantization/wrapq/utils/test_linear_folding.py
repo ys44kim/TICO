@@ -21,6 +21,7 @@ import torch.nn as nn
 
 from tico.quantization.wrapq.utils.linear_folding import (
     fold_input_affine_into_linear,
+    fold_output_scale_into_linear,
     reused_weight_qparam_scale_multiplier,
 )
 
@@ -56,6 +57,28 @@ class LinearFoldingTest(unittest.TestCase):
         torch.testing.assert_close(linear.weight, original_weight)
         self.assertIsNone(linear.bias)
         self.assertIsNot(folded, linear)
+
+    def test_output_scale_matches_reference_and_composes(self) -> None:
+        """Scale weight and bias, and accumulate the qparam multiplier."""
+        linear = nn.Linear(3, 2).eval()
+        original_weight = linear.weight.detach().clone()
+        input_ = torch.randn(2, 4, 3)
+
+        folded = fold_output_scale_into_linear(linear, scale=0.5)
+        torch.testing.assert_close(folded(input_), linear(input_) * 0.5)
+        torch.testing.assert_close(linear.weight, original_weight)
+        self.assertEqual(reused_weight_qparam_scale_multiplier(folded), 0.5)
+
+        twice = fold_output_scale_into_linear(folded, scale=0.5)
+        self.assertEqual(reused_weight_qparam_scale_multiplier(twice), 0.25)
+
+    def test_output_scale_rejects_invalid_arguments(self) -> None:
+        """Reject scales that cannot keep a valid quantization grid."""
+        for scale in (0.0, -1.0, float("inf"), float("nan")):
+            with self.subTest(scale=scale), self.assertRaises(ValueError):
+                fold_output_scale_into_linear(nn.Linear(3, 2), scale=scale)
+        with self.assertRaises(TypeError):
+            fold_output_scale_into_linear(nn.Conv1d(3, 2, 1), scale=0.5)
 
     def test_featurewise_affine_preserves_bias_and_module_state(self) -> None:
         """Fold feature-wise values while preserving state and gradient flags."""

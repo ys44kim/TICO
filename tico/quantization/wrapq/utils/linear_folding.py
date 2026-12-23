@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import copy
+import math
 from typing import Union
 
 import torch
@@ -100,6 +102,32 @@ def fold_input_affine_into_linear(
         _REUSED_WEIGHT_QPARAM_SCALE_MULTIPLIER_ATTR,
         _uniform_positive_scale_multiplier(scale_vector),
     )
+    return folded
+
+
+def fold_output_scale_into_linear(linear: nn.Linear, *, scale: float) -> nn.Linear:
+    """Return a new linear layer equivalent to ``linear(x) * scale``.
+
+    Both the weight and the bias absorb the positive scalar. The source layer is
+    not modified. As with :func:`fold_input_affine_into_linear`, the returned
+    layer records the factor needed to reuse weight qparams produced before the
+    fold.
+    """
+    if not isinstance(linear, nn.Linear):
+        raise TypeError(
+            "fold_output_scale_into_linear expects nn.Linear, "
+            f"got {type(linear).__name__}."
+        )
+    if not (math.isfinite(scale) and scale > 0):
+        raise ValueError(f"scale must be positive and finite, got {scale}.")
+
+    previous = reused_weight_qparam_scale_multiplier(linear)
+    folded = copy.deepcopy(linear)
+    with torch.no_grad():
+        folded.weight.mul_(scale)
+        if folded.bias is not None:
+            folded.bias.mul_(scale)
+    setattr(folded, _REUSED_WEIGHT_QPARAM_SCALE_MULTIPLIER_ATTR, previous * scale)
     return folded
 
 

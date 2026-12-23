@@ -1267,6 +1267,35 @@ execution; Circle conversion of these wrappers currently supports per-tensor
 attention activation grids and rejects unsupported per-channel activation
 quantization operators.
 
+### Parakeet (FastConformer) encoder and CTC head
+
+`prepare()` accepts `ParakeetForCTC`, `ParakeetEncoder`, or a single
+`ParakeetEncoderBlock` from Transformers. The model must be in evaluation mode,
+because BatchNorm running statistics are folded into the depthwise convolution.
+The attention score factor, the half-step residual factor, and the encoder input
+scale are folded into the adjacent linear layers, so none of them leaves a runtime
+multiplication.
+
+The boolean feature-rate `attention_mask` of the Hugging Face model is rejected.
+To pad an utterance to a static length, the caller precomputes two floating-point
+masks at the subsampled frame rate, with `T` frames:
+
+| Input | Shape | Valid frame | Padded frame |
+|---|---|---|---|
+| `attention_mask` | broadcastable to `(B, H, T, T)`, e.g. `(B, 1, 1, T)` | `0` | `PTQConfig.attention_mask_fill_value` |
+| `conv_mask` | `(B, 1, T)` | `1` | `0` |
+
+Both are needed: attention masking alone still leaks padded frames through the
+depthwise convolution. Each mask is an optional capability. Calibrate with the
+mask to use it after `convert()`; otherwise quantized execution with that mask
+raises an error.
+
+For cache-aware streaming, a block also takes `past_hidden_states` `(B, L, C)` and
+`past_conv_states` `(B, C, L')`, and then returns the next caches after its output.
+Relative positions must cover `L + T` keys. A cache uses the grid of the tensor it
+extends, so host code can feed an output cache back without requantization. The
+encoder and CTC wrappers are offline only.
+
 ### LLaMA attention and cache
 
 LLaMA attention, decoder-layer, and model wrappers interpret boolean and integer
