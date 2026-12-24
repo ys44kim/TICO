@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import copy
+import math
 from typing import Any, Optional, Sequence, TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -183,6 +184,34 @@ def _get_source_qparam(node: "torch.fx.Node") -> QuantParam | None | object:
     return None
 
 
+def _find_reshaped_axis(
+    input_shape: tuple[int, ...],
+    output_shape: tuple[int, ...],
+    axis: int,
+) -> Optional[int]:
+    """Return the output axis that indexes the same elements as an input axis.
+
+    A reshape keeps the row-major element order, so an output axis selects the
+    same elements for every index if its length and its stride (the number of
+    elements after it) both match. Adding or removing unit dimensions satisfies
+    this, while splitting, merging or regrouping the axis does not. The original
+    position wins if unit dimensions make several axes equivalent.
+    """
+
+    length = input_shape[axis]
+    stride = math.prod(input_shape[axis + 1 :])
+    candidates = [
+        output_axis
+        for output_axis, output_length in enumerate(output_shape)
+        if output_length == length
+        and math.prod(output_shape[output_axis + 1 :]) == stride
+    ]
+    if axis in candidates:
+        return axis
+
+    return candidates[0] if candidates else None
+
+
 def _derive_qparam_for_reshape(
     node: "torch.fx.Node",
     qparam: QuantParam,
@@ -200,18 +229,24 @@ def _derive_qparam_for_reshape(
     input_shape = _get_tensor_shape(input_node)
     output_shape = _get_tensor_shape(node)
 
-    # Per-channel reshape is only folded when it is shape-identical. General
-    # reshape can change the semantic channel axis and needs a stronger proof.
-    if input_shape is not None and input_shape == output_shape:
-        qdim = _normalize_dim(new_qparam.quantized_dimension, len(input_shape))
-        if qdim is None:
-            return None
-        if not _qparam_axis_values_are_valid(new_qparam, input_shape[qdim]):
-            return None
-        new_qparam.quantized_dimension = qdim
-        return new_qparam
+    if input_shape is None or output_shape is None:
+        return None
 
-    return None
+    old_qdim = _normalize_dim(new_qparam.quantized_dimension, len(input_shape))
+    if old_qdim is None:
+        return None
+
+    if not _qparam_axis_values_are_valid(new_qparam, input_shape[old_qdim]):
+        return None
+
+    # A per-channel reshape is folded only if one output axis provably carries
+    # the original channels. Other reshapes would assign values to wrong scales.
+    new_qdim = _find_reshaped_axis(input_shape, output_shape, old_qdim)
+    if new_qdim is None:
+        return None
+
+    new_qparam.quantized_dimension = new_qdim
+    return new_qparam
 
 
 def _derive_qparam_for_permute(

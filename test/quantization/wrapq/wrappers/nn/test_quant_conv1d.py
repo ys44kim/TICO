@@ -111,6 +111,22 @@ class QuantConv1dTest(unittest.TestCase):
                     if not tensor.is_constant:
                         self.assertEqual(str(tensor.dtype), "uint8")
 
+                # The filter layout must be folded, with one scale per channel
+                # on the axis that the Circle convolution reads.
+                (conv,) = [
+                    operator
+                    for operator in runtime.program.operators
+                    if operator.name in ("CONV_2D", "DEPTHWISE_CONV_2D")
+                ]
+                weight = runtime.program.tensor(conv.inputs[1])
+                self.assertTrue(weight.is_constant)
+                assert weight.quantization is not None
+                self.assertEqual(len(weight.quantization.scale), module.out_channels)
+                self.assertEqual(
+                    weight.quantization.quantized_dimension,
+                    3 if conv.name == "DEPTHWISE_CONV_2D" else 0,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
